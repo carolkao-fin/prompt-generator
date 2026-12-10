@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# Streamlit 金鑰（絕對不要上傳）
+.streamlit/secrets.toml
