@@ -14,6 +14,7 @@
 | 方式 | 說明 |
 |---|---|
 | 我的 Claude 帳號 | 本機已安裝並登入 Claude Code 時才會出現，使用訂閱額度 |
+| 在 claude.ai 產生 | 把整理好的指示帶到 claude.ai，在使用者自己登入的 Claude 裡產生，用訂閱額度、不需金鑰 |
 | API 金鑰 | 在左側輸入自己的 Anthropic API 金鑰 |
 | 不連 AI | 用固定模板組裝，只支援「從需求產生」 |
 
@@ -26,6 +27,8 @@ streamlit run app.py
 
 ## 線上版（Streamlit Community Cloud）
 
-線上版沒有 Claude Code，使用者需自行輸入 API 金鑰，或使用「不連 AI」模式。
+線上版沒有 Claude Code，建議使用「在 claude.ai 產生」，或自行輸入 API 金鑰、使用「不連 AI」模式。
+
+「在 Claude 開啟」按鈕使用 claude.ai 的網址帶入文字功能（非官方公開功能）；若開啟後輸入框是空的，請改用複製貼上。
 
 > 不要把自己的 `ANTHROPIC_API_KEY` 放進線上版的 Secrets：網址是公開的，任何人都能用你的金鑰、花你的額度。

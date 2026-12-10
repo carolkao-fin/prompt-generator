@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+from urllib.parse import quote
 
 import anthropic
 import streamlit as st
@@ -19,7 +20,7 @@ SPLIT_MARK = "===建議補充==="
 
 # ---------------------------------------------------------------- 給 Claude 的指示
 
-SYSTEM_PROMPT = f"""你是一位資深的提示詞工程師，替台灣的使用者撰寫可以直接貼進 ChatGPT、Claude、Gemini 使用的提示詞。
+PRINCIPLES = """你是一位資深的提示詞工程師，替台灣的使用者撰寫可以直接貼進 ChatGPT、Claude、Gemini 使用的提示詞。
 
 撰寫原則：
 1. 一律使用繁體中文與台灣用語、全形標點（除非使用者指定提示詞要用其他語言）。
@@ -34,11 +35,27 @@ SYSTEM_PROMPT = f"""你是一位資深的提示詞工程師，替台灣的使用
    【例外處理】資料不足或不確定時怎麼做
 3. 使用者沒有提供、但任務需要的具體內容，用【方括號佔位符】標出（例如【產品名稱】），不要自己編造事實或數字。
 4. 寫出具體的品質標準，不要只寫「寫得好一點」這種模糊要求。
-5. 不要在提示詞裡寫「請一步一步思考」「你是世界頂尖專家」這類無效套話。
+5. 不要在提示詞裡寫「請一步一步思考」「你是世界頂尖專家」這類無效套話。"""
+
+SYSTEM_PROMPT = f"""{PRINCIPLES}
 
 回覆格式（嚴格遵守）：
 先輸出完整提示詞本體，不要加任何前言或說明，也不要用程式碼區塊包起來。
 接著另起一行輸出「{SPLIT_MARK}」，之後用 2～4 個條列，列出使用者可以補充哪些資訊讓提示詞更精準。"""
+
+# 在 claude.ai 對話裡使用的版本：提示詞放進程式碼區塊，方便使用者一鍵複製
+CHAT_PROMPT = f"""{PRINCIPLES}
+
+回覆格式：
+先用一個程式碼區塊放完整的提示詞本體（區塊外不要加前言），
+接著用「可以再補充的資訊」當標題，用 2～4 個條列，列出我可以補充哪些資訊讓提示詞更精準。"""
+
+CLAUDE_NEW_CHAT = "https://claude.ai/new?q="
+
+
+def claude_link(text):
+    """產生在 claude.ai 開新對話並帶入文字的網址（非官方公開功能，失效時改用複製貼上）。"""
+    return CLAUDE_NEW_CHAT + quote(text, safe="")
 
 HALLUCINATION_RULES = (
     "在【例外處理】加入防止幻覺的規則：只根據提供的資料或可信來源回答、"
@@ -204,8 +221,18 @@ st.set_page_config(page_title="提示詞產生器", page_icon="✍️", layout="
 
 with st.sidebar:
     st.header("設定")
-    backends = (["我的 Claude 帳號（Claude Code）"] if CLAUDE_CLI else []) + ["API 金鑰", "不連 AI（模板組裝）"]
-    backend = st.radio("AI 連線方式", backends, help="「我的 Claude 帳號」使用這台電腦上已登入的 Claude Code，用的是你的訂閱額度。")
+    backends = (["我的 Claude 帳號（Claude Code）"] if CLAUDE_CLI else []) + [
+        "在 claude.ai 產生（用自己的 Claude 帳號）",
+        "API 金鑰",
+        "不連 AI（模板組裝）",
+    ]
+    backend = st.radio(
+        "AI 連線方式",
+        backends,
+        help="「在 claude.ai 產生」會把整理好的指示帶到 claude.ai，在你自己登入的 Claude 裡產生提示詞，"
+        "用的是你的訂閱額度，不需要 API 金鑰。",
+    )
+    use_claude_web = backend.startswith("在 claude.ai")
     api_key = ""
     if backend == "API 金鑰":
         env_key = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -223,6 +250,8 @@ with st.sidebar:
             st.caption("尚未設定金鑰，將改用模板組裝。")
     elif backend.startswith("我的 Claude"):
         st.caption("已偵測到 Claude Code，會使用你登入的 Claude 帳號。")
+    elif use_claude_web:
+        st.caption("按「產生提示詞」後，再按「在 Claude 開啟」，於 claude.ai 送出即可。需先登入 claude.ai。")
     use_ai = backend.startswith("我的 Claude") or bool(api_key)
 
     framework = st.radio("提示詞結構", ["完整結構", "PTCF 精簡版"], help="PTCF＝角色、任務、背景、格式（Google 推薦的精簡框架）")
@@ -260,13 +289,19 @@ with tab_gen:
         fields["goal"] = st.text_input("之後想用它來寫什麼（選填）", placeholder="例：每週的產業電子報")
 
     if st.button("產生提示詞", type="primary", disabled=not fields["need"].strip()):
-        if not use_ai and mode != "從需求產生":
-            st.warning("「優化」與「逆向」模式需要 AI，請在左側選擇「我的 Claude 帳號」或輸入 API 金鑰。")
+        if use_claude_web:
+            api_mode = "逆向提示詞" if mode.startswith("逆向") else mode
+            st.session_state.pop("result", None)
+            st.session_state["handoff"] = f"{CHAT_PROMPT}\n\n---\n\n{build_request(api_mode, fields)}"
+        elif not use_ai and mode != "從需求產生":
+            st.warning("「優化」與「逆向」模式需要 AI，請在左側選擇 Claude 帳號或輸入 API 金鑰。")
         elif not use_ai:
+            st.session_state.pop("handoff", None)
             st.session_state["result"] = (offline_prompt(fields), "")
         else:
             placeholder = st.empty()
             api_mode = "逆向提示詞" if mode.startswith("逆向") else mode
+            st.session_state.pop("handoff", None)
             try:
                 with st.spinner("AI 正在撰寫提示詞…"):
                     request_text = build_request(api_mode, fields)
@@ -285,12 +320,25 @@ with tab_gen:
             except RuntimeError as e:
                 st.error(str(e))
 
+    if "handoff" in st.session_state:
+        handoff = st.session_state["handoff"]
+        st.subheader("到 Claude 產生提示詞")
+        st.link_button("在 Claude 開啟", claude_link(handoff), type="primary")
+        st.caption(
+            "會開新分頁並帶入下面的指示，在 claude.ai 按送出即可，用的是你自己的 Claude 帳號。"
+            "如果開啟後輸入框是空的，請按下方區塊右上角複製，貼到 claude.ai。"
+        )
+        with st.expander("要送給 Claude 的指示（可複製）"):
+            st.code(handoff, language=None, wrap_lines=True)
+
     if "result" in st.session_state:
         prompt, tips = st.session_state["result"]
         st.subheader("產生的提示詞")
         st.caption("右上角的按鈕可以一鍵複製；【方括號】是要換成你自己內容的地方。")
         st.code(prompt, language=None, wrap_lines=True)
-        st.download_button("下載成文字檔", prompt, file_name="prompt.txt", mime="text/plain")
+        c1, c2 = st.columns([1, 1])
+        c1.download_button("下載成文字檔", prompt, file_name="prompt.txt", mime="text/plain")
+        c2.link_button("在 Claude 使用這段提示詞", claude_link(prompt))
         if tips:
             st.subheader("可以再補充的資訊")
             st.markdown(tips)
