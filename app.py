@@ -328,6 +328,12 @@ with tab_gen:
             "會開新分頁並帶入下面的指示，在 claude.ai 按送出即可，用的是你自己的 Claude 帳號。"
             "如果開啟後輸入框是空的，請按下方區塊右上角複製，貼到 claude.ai。"
         )
+        st.info(
+            "claude.ai 可能會顯示「Use caution before running this prompt」的提醒。"
+            "這是 claude.ai 對所有從外部網站帶入的文字都會出現的安全提醒，不是錯誤。"
+            "帶過去的內容就是下方的指示，只用來產生提示詞，不會讀取或傳送你的資料，確認後按繼續送出即可。",
+            icon="ℹ️",
+        )
         with st.expander("要送給 Claude 的指示（可複製）"):
             st.code(handoff, language=None, wrap_lines=True)
 
@@ -338,7 +344,11 @@ with tab_gen:
         st.code(prompt, language=None, wrap_lines=True)
         c1, c2 = st.columns([1, 1])
         c1.download_button("下載成文字檔", prompt, file_name="prompt.txt", mime="text/plain")
-        c2.link_button("在 Claude 使用這段提示詞", claude_link(prompt))
+        c2.link_button(
+            "在 Claude 使用這段提示詞",
+            claude_link(prompt),
+            help="claude.ai 若顯示「Use caution」安全提醒，是外部帶入文字的正常提醒，確認內容後按繼續即可。",
+        )
         if tips:
             st.subheader("可以再補充的資訊")
             st.markdown(tips)
